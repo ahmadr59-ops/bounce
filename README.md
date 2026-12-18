@@ -1,5 +1,7 @@
 # BOUNCE! (باونس!) — Release Candidate (`v0.1.0`)
 
+**Live Online PWA:** https://ahmadr59-ops.github.io/bounce/
+
 Fast-paced 3-way club bouncer sorting game built with zero runtime dependencies (`TypeScript 5` strict, `Vite 6`, custom `Canvas 2D` cartoon/ragdoll renderer, `Web Audio API` 120-BPM beat & synth SFX, full Persian `RTL` & English `LTR` i18n, and Offline PWA support).
 
 ---
