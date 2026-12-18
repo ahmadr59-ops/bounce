@@ -22,7 +22,7 @@ export const BALANCE = {
     flashbackMs: 900,
     basePatienceMs: 4800,
     minPatienceMs: 2400,
-    instantRetryMs: 120,
+    instantRetryMs: 0,
   },
   scoring: {
     startingHearts: 3,
@@ -33,9 +33,18 @@ export const BALANCE = {
     maxFeverMultiplier: 4,
     overtimeWaveSize: 15,
   },
+  feel: {
+    hitstopVipMs: 24,
+    hitstopClutchMs: 22,
+    hitstopMistakeMs: 38,
+    clutchPatienceThreshold: 0.26,
+    cameraLeadFactorX: 0.14,
+    cameraLeadFactorY: 0.11,
+  },
   renderer: {
     maxDpr: 2,
-    maxParticles: 180,
+    maxParticles: 220,
+    maxShockwaves: 16,
     maxPopups: 20,
     maxFlyingGuests: 6,
   },

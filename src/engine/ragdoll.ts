@@ -1,6 +1,8 @@
 import { BALANCE } from '../config/balance.config';
 import type { GuestTraits, SwipeDirection } from '../core/types';
 
+export const RAGDOLL_TRAIL_LENGTH = 10;
+
 export interface FlyingGuest {
   active: boolean;
   traits: GuestTraits;
@@ -17,11 +19,15 @@ export interface FlyingGuest {
   maxLife: number;
   direction: SwipeDirection;
   trailColor: string;
+  readonly trailX: Float32Array;
+  readonly trailY: Float32Array;
+  trailCount: number;
+  trailSampleAccum: number;
 }
 
 /**
- * Detached pre-allocated pool of launched/bounced cartoon guests so the next guest
- * in line is immediately swipeable without waiting for ragdoll animation to exit.
+ * Detached pre-allocated pool of launched/bounced cartoon guests with fixed-capacity
+ * ring-free trail coordinates so flying silhouettes leave zero-allocation trails.
  */
 export class FlyingGuestPool {
   private readonly items: FlyingGuest[];
@@ -45,6 +51,10 @@ export class FlyingGuestPool {
       maxLife: 0.5,
       direction: 'RIGHT',
       trailColor: '#ff2e93',
+      trailX: new Float32Array(RAGDOLL_TRAIL_LENGTH),
+      trailY: new Float32Array(RAGDOLL_TRAIL_LENGTH),
+      trailCount: 0,
+      trailSampleAccum: 0,
     }));
   }
 
@@ -53,7 +63,10 @@ export class FlyingGuestPool {
   }
 
   public clear(): void {
-    for (const item of this.items) item.active = false;
+    for (const item of this.items) {
+      item.active = false;
+      item.trailCount = 0;
+    }
   }
 
   public launch(
@@ -77,9 +90,12 @@ export class FlyingGuestPool {
     slot.life = 0;
     slot.direction = direction;
     slot.trailColor = trailColor;
+    slot.trailCount = 1;
+    slot.trailSampleAccum = 0;
+    slot.trailX[0] = startX;
+    slot.trailY[0] = startY;
 
     if (direction === 'LEFT') {
-      // Comical slapstick ragdoll yeet arc
       slot.vx = -620;
       slot.vy = -290;
       slot.gravity = 920;
@@ -92,7 +108,6 @@ export class FlyingGuestPool {
       slot.angVel = this.reducedMotion ? 0 : 1.4;
       slot.maxLife = 0.36;
     } else {
-      // VIP Lounge rocket zoom
       slot.vx = 0;
       slot.vy = -680;
       slot.gravity = -120;
@@ -113,6 +128,22 @@ export class FlyingGuestPool {
       item.x += item.vx * dtSec;
       item.y += item.vy * dtSec;
       item.angle += item.angVel * dtSec;
+
+      item.trailSampleAccum += dtSec;
+      if (item.trailSampleAccum >= 0.014) {
+        item.trailSampleAccum = 0;
+        const limit = Math.min(item.trailCount, RAGDOLL_TRAIL_LENGTH - 1);
+        for (let k = limit; k > 0; k--) {
+          item.trailX[k] = item.trailX[k - 1] ?? item.x;
+          item.trailY[k] = item.trailY[k - 1] ?? item.y;
+        }
+        item.trailX[0] = item.x;
+        item.trailY[0] = item.y;
+        if (item.trailCount < RAGDOLL_TRAIL_LENGTH) {
+          item.trailCount += 1;
+        }
+      }
+
       const t = item.life / item.maxLife;
       item.alpha = Math.max(0, 1 - t * t);
       if (item.direction === 'UP' || item.direction === 'RIGHT') {
@@ -122,6 +153,6 @@ export class FlyingGuestPool {
   }
 
   public getActive(): readonly FlyingGuest[] {
-    return this.items.filter((i) => i.active);
+    return this.items.filter((it) => it.active);
   }
 }

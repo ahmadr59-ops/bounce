@@ -1,5 +1,6 @@
 export class HapticsController {
   private enabled = true;
+  private lastCommitMs = 0;
 
   public isEnabled(): boolean {
     return this.enabled;
@@ -14,20 +15,35 @@ export class HapticsController {
     this.vibrate(10);
   }
 
+  public commitTick(): void {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this.lastCommitMs < 90) return;
+    this.lastCommitMs = now;
+    this.vibrate(6);
+  }
+
   public admit(): void {
     this.vibrate(12);
   }
 
   public bounce(): void {
-    this.vibrate(22);
+    this.vibrate([14, 12, 22]);
   }
 
   public vip(): void {
-    this.vibrate([16, 14, 24]);
+    this.vibrate([14, 12, 24, 12, 30]);
+  }
+
+  public clutchSave(): void {
+    this.vibrate([10, 14, 22]);
+  }
+
+  public feverUp(): void {
+    this.vibrate([12, 12, 24]);
   }
 
   public mistake(): void {
-    this.vibrate([45, 25, 55]);
+    this.vibrate([45, 25, 60]);
   }
 
   public clear(): void {

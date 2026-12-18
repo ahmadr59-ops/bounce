@@ -10,7 +10,7 @@ export interface TabloidCardMeta {
 }
 
 /**
- * Renders a viral 600x900 Cartoon Tabloid Newspaper PNG share card.
+ * Renders a 600x900 Tactile Obsidian & Champagne-Gold Studio Tabloid Edition PNG share card.
  */
 export function renderTabloidCardCanvas(
   result: ShiftResult,
@@ -24,37 +24,62 @@ export function renderTabloidCardCanvas(
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
-  // Vintage tabloid newsprint background
-  ctx.fillStyle = '#f5eedc';
+  const accent = result.cleared ? '#14f1d9' : '#ff3b6b';
+  const secondaryAccent = '#ffd166';
+
+  // Deep obsidian editorial background + top ambient spotlight
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, result.cleared ? '#100c24' : '#210913');
+  bg.addColorStop(0.55, '#080612');
+  bg.addColorStop(1, '#040308');
+  ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Outer ink border
-  ctx.strokeStyle = '#18181b';
-  ctx.lineWidth = 8;
+  const glow = ctx.createRadialGradient(300, 320, 20, 300, 340, 340);
+  glow.addColorStop(0, result.cleared ? 'rgba(20, 241, 217, 0.16)' : 'rgba(255, 59, 107, 0.18)');
+  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+
+  // Sculpted art-deco double frame
+  ctx.strokeStyle = secondaryAccent;
+  ctx.lineWidth = 3;
   ctx.strokeRect(20, 20, w - 40, h - 40);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(30, 30, w - 60, h - 60);
 
-  // Masthead banner
-  ctx.fillStyle = result.cleared ? '#0f172a' : '#be123c';
-  ctx.fillRect(36, 38, w - 72, 92);
+  // Masthead plaque
+  const headGrad = ctx.createLinearGradient(42, 46, 558, 134);
+  headGrad.addColorStop(0, result.cleared ? '#181433' : '#3a0d1d');
+  headGrad.addColorStop(1, '#0c0918');
+  ctx.fillStyle = headGrad;
+  ctx.beginPath();
+  ctx.roundRect(42, 46, w - 84, 90, 12);
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.stroke();
 
-  ctx.fillStyle = '#ffd166';
-  ctx.font = '900 36px Georgia, serif';
+  ctx.fillStyle = secondaryAccent;
+  ctx.font = '900 30px Vazirmatn, Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(meta.masthead, w / 2, 86);
+  ctx.textBaseline = 'middle';
+  ctx.fillText(meta.masthead, w / 2, 80);
 
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 14px Inter, system-ui, sans-serif';
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '700 13px Vazirmatn, Inter, system-ui, sans-serif';
   ctx.fillText(meta.subline, w / 2, 114);
 
-  // Bold Newspaper Headline (wrapped cleanly)
-  ctx.fillStyle = '#18181b';
-  ctx.font = '900 28px Georgia, serif';
+  // Bilingual Headline (wrapped cleanly)
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 25px Vazirmatn, Inter, system-ui, sans-serif';
   const words = meta.headline.split(' ');
   const lines: string[] = [];
   let current = '';
   for (const word of words) {
     const test = current ? `${current} ${word}` : word;
-    if (ctx.measureText(test).width > 500) {
+    if (ctx.measureText(test).width > 480) {
       lines.push(current);
       current = word;
     } else {
@@ -63,47 +88,70 @@ export function renderTabloidCardCanvas(
   }
   if (current) lines.push(current);
 
-  let y = 184;
+  let y = 192;
   for (const line of lines.slice(0, 3)) {
     ctx.fillText(line, w / 2, y);
     y += 38;
   }
 
-  // Divider
-  ctx.strokeStyle = '#18181b';
-  ctx.lineWidth = 3;
+  // Centerpiece Crest Box
+  const boxGrad = ctx.createLinearGradient(48, 330, 552, 650);
+  boxGrad.addColorStop(0, '#141129');
+  boxGrad.addColorStop(1, '#090714');
+  ctx.fillStyle = boxGrad;
   ctx.beginPath();
-  ctx.moveTo(40, 320);
-  ctx.lineTo(w - 40, 320);
+  ctx.roundRect(48, 330, w - 96, 316, 20);
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  // Comic Snapshot Box
-  ctx.fillStyle = result.cleared ? '#160b2e' : '#3b0a18';
-  ctx.fillRect(46, 344, w - 92, 320);
-  ctx.strokeRect(46, 344, w - 92, 320);
+  // Vector centerpiece emblem (Star or Fractured Diamond)
+  ctx.save();
+  ctx.translate(300, 442);
+  ctx.fillStyle = result.cleared ? secondaryAccent : accent;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? 54 : 24;
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    const px = Math.cos(a) * r;
+    const py = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 
-  ctx.fillStyle = result.cleared ? '#00f5d4' : '#ff3366';
-  ctx.font = '900 68px Inter, system-ui, sans-serif';
-  ctx.fillText(result.cleared ? 'VIP ★' : 'FIRED!', w / 2, 470);
+  ctx.fillStyle = accent;
+  ctx.font = '900 34px Vazirmatn, Inter, system-ui, sans-serif';
+  ctx.fillText(result.cleared ? 'BOUNCE! VIP EDITION' : 'DOOR INCIDENT', w / 2, 540);
 
-  ctx.fillStyle = '#ffd166';
-  ctx.font = '900 42px Inter, system-ui, sans-serif';
-  ctx.fillText(meta.starsText, w / 2, 550);
+  ctx.fillStyle = secondaryAccent;
+  ctx.font = '900 40px Inter, system-ui, sans-serif';
+  ctx.fillText(meta.starsText, w / 2, 598);
 
-  // Bottom Stats Strip
-  ctx.fillStyle = '#e7dec8';
-  ctx.fillRect(46, 692, w - 92, 148);
-  ctx.strokeRect(46, 692, w - 92, 148);
+  // Dual Stat Metric Plaques
+  for (const [cx, label, value, color] of [
+    [172, meta.tipsLabel, String(result.totalTips), '#14f1d9'],
+    [428, meta.comboLabel, `${result.maxCombo}x`, '#ffd166'],
+  ] as const) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.beginPath();
+    ctx.roundRect(cx - 118, 682, 236, 152, 16);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
 
-  ctx.fillStyle = '#52525b';
-  ctx.font = '800 16px Inter, system-ui, sans-serif';
-  ctx.fillText(meta.tipsLabel, 175, 738);
-  ctx.fillText(meta.comboLabel, 425, 738);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '700 15px Vazirmatn, Inter, system-ui, sans-serif';
+    ctx.fillText(label, cx, 728);
 
-  ctx.fillStyle = '#18181b';
-  ctx.font = '900 44px Inter, system-ui, sans-serif';
-  ctx.fillText(String(result.totalTips), 175, 796);
-  ctx.fillText(`${result.maxCombo}x`, 425, 796);
+    ctx.fillStyle = color;
+    ctx.font = '900 44px Inter, system-ui, sans-serif';
+    ctx.fillText(value, cx, 788);
+  }
 
   return canvas;
 }

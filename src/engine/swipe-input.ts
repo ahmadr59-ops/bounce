@@ -6,6 +6,8 @@ export interface DragPreviewState {
   readonly active: boolean;
   readonly dx: number;
   readonly dy: number;
+  readonly vx: number;
+  readonly vy: number;
   readonly direction: SwipeDirection | null;
   readonly committed: boolean;
   readonly ratio: number;
@@ -19,12 +21,16 @@ export interface SwipeInputCallbacks {
   readonly onShortcutRetry: () => void;
   readonly onShortcutPauseToggle: () => void;
   readonly onShortcutMuteToggle: () => void;
+  readonly onCommitThresholdCrossed?: (direction: SwipeDirection) => void;
+  readonly onDragReleaseCancel?: (lastDx: number, lastDy: number) => void;
 }
 
 const EMPTY_PREVIEW: DragPreviewState = {
   active: false,
   dx: 0,
   dy: 0,
+  vx: 0,
+  vy: 0,
   direction: null,
   committed: false,
   ratio: 0,
@@ -38,6 +44,13 @@ export class SwipeInputController {
   private activePointerId: number | null = null;
   private startClientX = 0;
   private startClientY = 0;
+  private lastDx = 0;
+  private lastDy = 0;
+  private lastMoveTimeMs = 0;
+  private smoothVx = 0;
+  private smoothVy = 0;
+  private wasCommitted = false;
+  private lastCommittedDir: SwipeDirection | null = null;
   private preview: DragPreviewState = EMPTY_PREVIEW;
   private disposed = false;
 
@@ -63,6 +76,10 @@ export class SwipeInputController {
 
   public resetActivePointer(): void {
     this.activePointerId = null;
+    this.wasCommitted = false;
+    this.lastCommittedDir = null;
+    this.smoothVx = 0;
+    this.smoothVy = 0;
     this.preview = EMPTY_PREVIEW;
   }
 
@@ -85,6 +102,13 @@ export class SwipeInputController {
     this.activePointerId = e.pointerId;
     this.startClientX = e.clientX;
     this.startClientY = e.clientY;
+    this.lastDx = 0;
+    this.lastDy = 0;
+    this.smoothVx = 0;
+    this.smoothVy = 0;
+    this.lastMoveTimeMs = e.timeStamp || performance.now();
+    this.wasCommitted = false;
+    this.lastCommittedDir = null;
     this.preview = { ...EMPTY_PREVIEW, active: true };
 
     try {
@@ -100,7 +124,30 @@ export class SwipeInputController {
 
     const dx = (e.clientX - this.startClientX) / this.scale;
     const dy = (e.clientY - this.startClientY) / this.scale;
+    const nowMs = e.timeStamp || performance.now();
+    const dtSec = Math.max(0.004, (nowMs - this.lastMoveTimeMs) / 1000);
+    const instVx = (dx - this.lastDx) / dtSec;
+    const instVy = (dy - this.lastDy) / dtSec;
+    this.smoothVx = this.smoothVx * 0.55 + Math.max(-1800, Math.min(1800, instVx)) * 0.45;
+    this.smoothVy = this.smoothVy * 0.55 + Math.max(-1800, Math.min(1800, instVy)) * 0.45;
+    this.lastDx = dx;
+    this.lastDy = dy;
+    this.lastMoveTimeMs = nowMs;
+
     const classified = classifySwipeVector(dx, dy);
+
+    if (
+      classified.committed &&
+      classified.direction !== null &&
+      (!this.wasCommitted || this.lastCommittedDir !== classified.direction)
+    ) {
+      this.wasCommitted = true;
+      this.lastCommittedDir = classified.direction;
+      this.callbacks.onCommitThresholdCrossed?.(classified.direction);
+    } else if (!classified.committed) {
+      this.wasCommitted = false;
+      this.lastCommittedDir = null;
+    }
 
     const maxPx = BALANCE.swipe.maxPreviewPx;
     const clampedDist = Math.min(maxPx, classified.distance);
@@ -110,6 +157,8 @@ export class SwipeInputController {
       active: true,
       dx: dx * factor,
       dy: dy * factor,
+      vx: this.smoothVx,
+      vy: this.smoothVy,
       direction: classified.direction,
       committed: classified.committed,
       ratio: classified.ratio,
@@ -135,8 +184,9 @@ export class SwipeInputController {
 
     if (classified.committed && classified.direction !== null) {
       this.callbacks.onSwipeCommit(classified.direction);
+    } else {
+      this.callbacks.onDragReleaseCancel?.(dx, dy);
     }
-    // Returning inside deadzone/under commit threshold cancels cleanly with zero penalty!
   };
 
   private readonly handlePointerCancel = (e: PointerEvent): void => {

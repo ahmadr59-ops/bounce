@@ -45,7 +45,7 @@ export class SettingsModalView {
       sub?: string,
     ): string => `
       <div class="list-item ${value ? 'unlocked' : ''}">
-        <div>
+        <div class="list-item-text">
           <strong>${title}</strong>
           ${sub ? `<small>${sub}</small>` : ''}
         </div>
@@ -75,10 +75,10 @@ export class SettingsModalView {
       <div class="card">
         <h2 class="result-title">${i18n.t('settings.title')}</h2>
 
-        <div class="list-scroll" style="max-height:54dvh;">
+        <div class="list-scroll settings-scroll">
           <div class="list-item unlocked">
-            <div><strong>${i18n.t('settings.language')}</strong></div>
-            <div class="btn-row" style="width:auto; min-width:160px;">
+            <div class="list-item-text"><strong>${i18n.t('settings.language')}</strong></div>
+            <div class="btn-row lang-switch-group">
               <button type="button" class="btn-secondary toggle-pill ${s.language === 'fa' ? 'is-on' : ''}" data-lang-select="fa">${i18n.t('settings.langFa')}</button>
               <button type="button" class="btn-secondary toggle-pill ${s.language === 'en' ? 'is-on' : ''}" data-lang-select="en">${i18n.t('settings.langEn')}</button>
             </div>

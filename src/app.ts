@@ -1,13 +1,9 @@
-import { ACHIEVEMENTS } from './config/achievements.data';
 import { BALANCE } from './config/balance.config';
-import { CLUB_META } from './config/clubs.data';
-import { COSMETICS, findCosmeticById } from './config/cosmetics.data';
+import { findCosmeticById } from './config/cosmetics.data';
 import { generateDailyShift } from './core/generator/daily-generator';
 import { generateOvertimeWave, getCareerShifts } from './core/generator/shift-generator';
 import {
   applyShiftResultToSave,
-  computeMasteryRank,
-  countTotalCareerStars,
   createShiftGoals,
   purchaseOrEquipCosmetic,
   updateShiftGoals,
@@ -38,8 +34,14 @@ import {
 } from './services/share.adapter';
 import { SaveManager } from './services/storage.adapter';
 import { LocalTimeService } from './services/time.adapter';
+import { ClubsModalView } from './ui/clubs-modal';
 import { ErrorBoundaryView } from './ui/error-boundary';
+import { HudView } from './ui/hud-view';
+import { LockerModalView } from './ui/locker-modal';
+import { MenuView } from './ui/menu-view';
+import { ResultsView } from './ui/results-view';
 import { SettingsModalView } from './ui/settings-modal';
+import { buildShellTemplate } from './ui/shell-template';
 
 function requireEl<T extends Element>(root: ParentNode, selector: string): T {
   const el = root.querySelector<T>(selector);
@@ -67,6 +69,11 @@ export class BounceApp {
   private readonly input: SwipeInputController;
   private readonly loop: FixedTimestepLoop;
 
+  private readonly hudView: HudView;
+  private readonly menuView: MenuView;
+  private readonly clubsModal: ClubsModalView;
+  private readonly lockerModal: LockerModalView;
+  private readonly resultsView: ResultsView;
   private readonly settingsModal: SettingsModalView;
   private readonly errorBoundary: ErrorBoundaryView;
 
@@ -80,6 +87,7 @@ export class BounceApp {
   private overtimeTipsBank = 0;
   private vipSortedInShift = 0;
   private bouncedInShift = 0;
+  private prevFeverMult = 1;
   private lastViewportSize: { width: number; height: number };
 
   private retryUnlockTimer: number | null = null;
@@ -87,11 +95,6 @@ export class BounceApp {
   private disposed = false;
 
   private readonly canvas: HTMLCanvasElement;
-  private readonly hudShift: HTMLElement;
-  private readonly hudHearts: HTMLElement;
-  private readonly hudFever: HTMLElement;
-  private readonly hudTips: HTMLElement;
-  private readonly hudSubRow: HTMLElement;
   private readonly btnSound: HTMLButtonElement;
   private readonly btnHaptics: HTMLButtonElement;
   private readonly btnPause: HTMLButtonElement;
@@ -103,24 +106,6 @@ export class BounceApp {
   private readonly screenPause: HTMLElement;
   private readonly screenResult: HTMLElement;
   private readonly screenWaveChoice: HTMLElement;
-
-  private readonly menuStats: HTMLElement;
-  private readonly btnDaily: HTMLButtonElement;
-  private readonly btnOvertime: HTMLButtonElement;
-  private readonly clubTabs: HTMLElement;
-  private readonly shiftGrid: HTMLElement;
-  private readonly lockerRank: HTMLElement;
-  private readonly lockerList: HTMLElement;
-
-  private readonly resultTitle: HTMLElement;
-  private readonly resultStars: HTMLElement;
-  private readonly perfectBadge: HTMLElement;
-  private readonly resultHeadline: HTMLElement;
-  private readonly resultLines: HTMLElement;
-  private readonly btnResultNext: HTMLButtonElement;
-  private readonly btnResultRetry: HTMLButtonElement;
-  private readonly btnResultAssist: HTMLButtonElement;
-  private readonly overtimeSummary: HTMLElement;
   private readonly toastEl: HTMLElement;
 
   constructor(root: HTMLElement) {
@@ -162,14 +147,9 @@ export class BounceApp {
       height: typeof window !== 'undefined' ? window.innerHeight : 700,
     };
 
-    this.renderShellMarkup();
+    this.root.innerHTML = buildShellTemplate();
 
     this.canvas = requireEl<HTMLCanvasElement>(root, '.game-canvas');
-    this.hudShift = requireEl<HTMLElement>(root, '[data-hud-shift]');
-    this.hudHearts = requireEl<HTMLElement>(root, '[data-hud-hearts]');
-    this.hudFever = requireEl<HTMLElement>(root, '[data-hud-fever]');
-    this.hudTips = requireEl<HTMLElement>(root, '[data-hud-tips]');
-    this.hudSubRow = requireEl<HTMLElement>(root, '[data-hud-sub]');
     this.btnSound = requireEl<HTMLButtonElement>(root, '[data-btn-sound]');
     this.btnHaptics = requireEl<HTMLButtonElement>(root, '[data-btn-haptics]');
     this.btnPause = requireEl<HTMLButtonElement>(root, '[data-btn-pause]');
@@ -181,26 +161,13 @@ export class BounceApp {
     this.screenPause = requireEl<HTMLElement>(root, '[data-screen="pause"]');
     this.screenResult = requireEl<HTMLElement>(root, '[data-screen="result"]');
     this.screenWaveChoice = requireEl<HTMLElement>(root, '[data-screen="wave-choice"]');
-
-    this.menuStats = requireEl<HTMLElement>(root, '[data-menu-stats]');
-    this.btnDaily = requireEl<HTMLButtonElement>(root, '[data-action="play-daily"]');
-    this.btnOvertime = requireEl<HTMLButtonElement>(root, '[data-action="play-overtime"]');
-    this.clubTabs = requireEl<HTMLElement>(root, '[data-club-tabs]');
-    this.shiftGrid = requireEl<HTMLElement>(root, '[data-shift-grid]');
-    this.lockerRank = requireEl<HTMLElement>(root, '[data-locker-rank]');
-    this.lockerList = requireEl<HTMLElement>(root, '[data-locker-list]');
-
-    this.resultTitle = requireEl<HTMLElement>(root, '[data-result-title]');
-    this.resultStars = requireEl<HTMLElement>(root, '[data-result-stars]');
-    this.perfectBadge = requireEl<HTMLElement>(root, '[data-perfect-badge]');
-    this.resultHeadline = requireEl<HTMLElement>(root, '[data-result-headline]');
-    this.resultLines = requireEl<HTMLElement>(root, '[data-result-lines]');
-    this.btnResultNext = requireEl<HTMLButtonElement>(root, '[data-action="next"]');
-    this.btnResultRetry = requireEl<HTMLButtonElement>(root, '[data-action="retry"]');
-    this.btnResultAssist = requireEl<HTMLButtonElement>(root, '[data-action="activate-assist"]');
-    this.overtimeSummary = requireEl<HTMLElement>(root, '[data-overtime-summary]');
     this.toastEl = requireEl<HTMLElement>(root, '[data-toast]');
 
+    this.hudView = new HudView(root);
+    this.menuView = new MenuView(root);
+    this.clubsModal = new ClubsModalView(root);
+    this.lockerModal = new LockerModalView(root);
+    this.resultsView = new ResultsView(root);
     this.settingsModal = new SettingsModalView(this.screenSettings);
     this.errorBoundary = new ErrorBoundaryView(
       requireEl<HTMLElement>(root, '[data-system-banner]'),
@@ -238,39 +205,73 @@ export class BounceApp {
         if (dir === 'LEFT') {
           this.bouncedInShift += 1;
           this.particles.spawnYeetCloud(140, 420, trailColor);
+          this.feedback.addDirectionalShake(-1, 0, 0.28);
           this.audio.playBounceYeet();
           this.haptics.bounce();
         } else if (dir === 'RIGHT') {
-          this.particles.spawnAdmitBurst(290, 440, '#00f5d4');
+          this.particles.spawnAdmitBurst(290, 440, '#14f1d9');
+          this.feedback.addDirectionalShake(1, 0, 0.22);
           this.audio.playAdmit(combo);
           this.haptics.admit();
         } else {
           this.vipSortedInShift += 1;
           this.particles.spawnVipConfetti(200, 310);
+          this.feedback.addDirectionalShake(0, -1, 0.42);
+          this.feedback.triggerHitstop(BALANCE.feel.hitstopVipMs);
+          this.feedback.punchZoom(0.022);
+          this.feedback.triggerFlash('#ffd166', 0.14);
           this.audio.playVipFanfare();
           this.haptics.vip();
         }
 
+        const patienceLeft = 1 - outcome.reactionMs / Math.max(1, guest.patienceDurationMs);
+        const isClutch = patienceLeft <= BALANCE.feel.clutchPatienceThreshold;
+        if (isClutch) {
+          this.particles.spawnClutchBurst(BALANCE.playfield.cardAnchorX, BALANCE.playfield.cardAnchorY, '#ffd166');
+          this.particles.spawnPopup(200, 322, 'CLUTCH!', '#ffd166', 1.16);
+          this.feedback.triggerHitstop(BALANCE.feel.hitstopClutchMs);
+          this.feedback.punchZoom(0.018);
+          this.audio.playClutchSave(combo);
+          this.haptics.clutchSave();
+        }
+
+        if (feverMult > this.prevFeverMult) {
+          this.particles.spawnFeverUpBurst(200, 468);
+          this.feedback.punchZoom(0.024);
+          this.audio.playFeverUp(feverMult);
+          this.haptics.feverUp();
+        }
+        this.prevFeverMult = feverMult;
+
+        this.feedback.triggerCardSpawn();
+        const popX = 200 + ((combo % 3) - 1) * 24;
+        const popY = 356 - (combo % 2) * 18;
         this.particles.spawnPopup(
-          200,
-          360,
+          popX,
+          popY,
           `+${outcome.tipsEarned}${feverMult > 1 ? ` (${feverMult}x!)` : ''}`,
-          dir === 'UP' ? '#ffd166' : '#00f5d4',
+          dir === 'UP' ? '#ffd166' : '#14f1d9',
           feverMult >= 3 ? 1.2 : 1,
         );
         this.audio.setShiftMusicState(true, feverMult);
       },
       onMistake: (guest, outcome) => {
+        const dir = outcome.action === 'TIMEOUT' ? 'LEFT' : outcome.action;
+        const dx = dir === 'LEFT' ? -1 : dir === 'RIGHT' ? 1 : 0;
+        const dy = dir === 'UP' ? -1 : 0;
         this.ragdolls.launch(
           guest.traits,
           BALANCE.playfield.cardAnchorX,
           BALANCE.playfield.cardAnchorY,
-          outcome.action === 'TIMEOUT' ? 'LEFT' : outcome.action,
-          '#ff3366',
+          dir,
+          '#ff3b6b',
         );
-        this.particles.spawnMistakeBurst(200, 200);
-        this.feedback.addShake(11);
-        this.feedback.triggerFlash('#ff3366', 0.35);
+        this.particles.spawnMistakeBurst(200, 185);
+        this.feedback.addDirectionalShake(dx, dy, 0.85);
+        this.feedback.triggerHitstop(BALANCE.feel.hitstopMistakeMs);
+        this.feedback.punchZoom(-0.026);
+        this.feedback.triggerFlash('#ff3b6b', 0.35);
+        this.prevFeverMult = 1;
         this.audio.playRecordScratch();
         this.audio.setShiftMusicState(true, 1);
         this.haptics.mistake();
@@ -288,6 +289,14 @@ export class BounceApp {
       onSwipeCommit: (dir) => {
         this.audio.unlock();
         this.controller.submitSwipe(dir);
+      },
+      onCommitThresholdCrossed: (dir) => {
+        this.audio.playCommitTick(dir);
+        this.haptics.commitTick();
+        this.feedback.punchZoom(0.008);
+      },
+      onDragReleaseCancel: (lastDx, lastDy) => {
+        this.feedback.triggerDragSnapback(lastDx, lastDy);
       },
       onPointerCancel: () => {
         if (this.controller.getState() === 'QUEUE_ACTIVE') {
@@ -312,21 +321,50 @@ export class BounceApp {
     this.input.setScale(this.renderer.getScale());
 
     this.loop = new FixedTimestepLoop({
-      onFixedStep: (dtSec) => this.controller.stepFixed(dtSec),
+      onFixedStep: (dtSec) => {
+        if (!this.feedback.isHitstopped()) {
+          this.controller.stepFixed(dtSec);
+        }
+      },
       onRender: (frameDtSec) => {
+        const hitstopped = this.feedback.isHitstopped();
         this.particles.update(frameDtSec);
-        this.ragdolls.update(frameDtSec);
+        if (!hitstopped) {
+          this.ragdolls.update(frameDtSec);
+        }
         const snap = this.controller.getSnapshot();
+        const drag = this.input.getDragPreview();
+        const tensionZoom =
+          snap.state === 'QUEUE_ACTIVE'
+            ? (drag.committed ? 0.018 : 0) +
+              (snap.patienceRatio < 0.28 ? 0.014 : 0) +
+              (snap.feverMultiplier >= 3 ? 0.012 : 0)
+            : 0;
+        const leadX = drag.active ? drag.dx * BALANCE.feel.cameraLeadFactorX : 0;
+        const leadY = drag.active ? drag.dy * BALANCE.feel.cameraLeadFactorY : 0;
+        this.feedback.setCameraTargets(leadX, leadY, 1 + tensionZoom);
+
+        const tension01 =
+          snap.state === 'MENU'
+            ? 0
+            : Math.min(
+                1,
+                (1 - snap.patienceRatio) * 0.55 +
+                  ((snap.feverMultiplier - 1) / 3) * 0.3 +
+                  (snap.heartsRemaining === 1 ? 0.25 : 0),
+              );
+        this.audio.setAmbientTension(tension01);
+
         const fb = this.feedback.update(frameDtSec);
         this.renderer.render(
           snap,
           fb,
           this.particles,
           this.ragdolls,
-          this.input.getDragPreview(),
+          drag,
           frameDtSec,
         );
-        this.syncHud(snap);
+        this.hudView.sync(snap, this.overtimeWaveCount, this.i18n);
       },
     });
 
@@ -393,120 +431,6 @@ export class BounceApp {
     window.removeEventListener('online', this.handleNetworkChange);
     window.removeEventListener('offline', this.handleNetworkChange);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
-  }
-
-  private renderShellMarkup(): void {
-    this.root.innerHTML = `
-      <div class="stage-wrap">
-        <canvas class="game-canvas" aria-label="BOUNCE Playfield"></canvas>
-
-        <header class="hud-top">
-          <div class="hud-pill">
-            <span data-hud-shift></span>
-            <span aria-hidden="true">•</span>
-            <span data-hud-hearts>♥♥♥</span>
-          </div>
-          <div class="hud-actions">
-            <button type="button" class="icon-btn" data-btn-sound>🔊</button>
-            <button type="button" class="icon-btn" data-btn-haptics>📳</button>
-            <button type="button" class="icon-btn" data-btn-pause>❚❚</button>
-          </div>
-        </header>
-
-        <div class="hud-sub-row" data-hud-sub>
-          <span class="fever-pill" data-hud-fever>1x</span>
-          <span class="tips-pill" data-hud-tips>0 💵</span>
-        </div>
-
-        <section class="overlay" data-screen="menu">
-          <div class="card">
-            <h1 class="title-logo" data-i18n="appTitle"></h1>
-            <p class="subtitle" data-i18n="subtitle"></p>
-            <div class="stats-bar" data-menu-stats></div>
-            <div class="btn-stack">
-              <button type="button" class="btn-primary" data-action="play-career" data-i18n="menu.continueCareer"></button>
-              <button type="button" class="btn-secondary" data-action="open-clubs" data-i18n="menu.selectShift"></button>
-              <button type="button" class="btn-primary gold" data-action="play-daily"></button>
-              <button type="button" class="btn-secondary" data-action="play-overtime"></button>
-              <div class="btn-row">
-                <button type="button" class="btn-secondary" data-action="open-locker" data-i18n="menu.lockerAndTrophies"></button>
-                <button type="button" class="btn-secondary" data-action="open-settings" data-i18n="menu.settings"></button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="overlay hidden" data-screen="clubs">
-          <div class="card">
-            <h2 class="result-title" data-i18n="clubs.title"></h2>
-            <div class="btn-row" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 8px;" data-club-tabs></div>
-            <div class="vault-grid" data-shift-grid></div>
-            <button type="button" class="btn-secondary" data-action="close-modal" data-i18n="common.back"></button>
-          </div>
-        </section>
-
-        <section class="overlay hidden" data-screen="locker">
-          <div class="card">
-            <h2 class="result-title" data-i18n="locker.title"></h2>
-            <div class="stats-bar" data-locker-rank></div>
-            <div class="btn-row" style="margin-bottom:8px;">
-              <button type="button" class="btn-secondary" data-locker-tab="cosmetics" data-i18n="locker.cosmeticsTab"></button>
-              <button type="button" class="btn-secondary" data-locker-tab="trophies" data-i18n="locker.trophiesTab"></button>
-            </div>
-            <div class="list-scroll" data-locker-list></div>
-            <button type="button" class="btn-secondary" data-action="close-modal" data-i18n="common.back"></button>
-          </div>
-        </section>
-
-        <section class="overlay hidden" data-screen="settings"></section>
-
-        <section class="overlay hidden" data-screen="pause">
-          <div class="card">
-            <h2 class="result-title" data-i18n="pause.title"></h2>
-            <p class="subtitle" data-i18n="pause.sub"></p>
-            <div class="btn-stack">
-              <button type="button" class="btn-primary" data-action="resume" data-i18n="pause.resume"></button>
-              <button type="button" class="btn-secondary" data-action="retry" data-i18n="pause.retry"></button>
-              <button type="button" class="btn-secondary" data-action="menu" data-i18n="common.mainMenu"></button>
-            </div>
-          </div>
-        </section>
-
-        <section class="overlay hidden" data-screen="result">
-          <div class="card">
-            <h2 class="result-title" data-result-title></h2>
-            <div class="stars-row" data-result-stars>★★★</div>
-            <div class="perfect-badge hidden" data-perfect-badge data-i18n="result.perfectBadge"></div>
-            <p class="subtitle" data-result-headline></p>
-            <div class="score-lines" data-result-lines></div>
-            <div class="btn-stack">
-              <button type="button" class="btn-primary" data-action="next"></button>
-              <button type="button" class="btn-primary danger" data-action="retry" data-i18n="result.retryShift"></button>
-              <button type="button" class="btn-secondary hidden" data-action="activate-assist" data-i18n="result.assistBtn"></button>
-              <div class="btn-row">
-                <button type="button" class="btn-secondary" data-action="share-tabloid" data-i18n="result.shareTabloid"></button>
-                <button type="button" class="btn-secondary" data-action="copy-challenge" data-i18n="result.copyChallenge"></button>
-              </div>
-              <button type="button" class="btn-secondary" data-action="menu" data-i18n="common.mainMenu"></button>
-            </div>
-          </div>
-        </section>
-
-        <section class="overlay hidden" data-screen="wave-choice">
-          <div class="card">
-            <h2 class="result-title win" data-i18n="overtime.title"></h2>
-            <p class="subtitle" data-overtime-summary></p>
-            <div class="btn-stack">
-              <button type="button" class="btn-primary gold" data-action="overtime-clockout" data-i18n="overtime.clockOut"></button>
-              <button type="button" class="btn-primary" data-action="overtime-next"></button>
-            </div>
-          </div>
-        </section>
-
-        <div class="system-banner hidden" data-system-banner></div>
-        <div class="toast hidden" data-toast></div>
-      </div>
-    `;
   }
 
   private bindEvents(): void {
@@ -604,7 +528,7 @@ export class BounceApp {
     const clubAttr = target.dataset.selectClub;
     if (clubAttr) {
       this.selectedClub = Number(clubAttr);
-      this.renderClubsModal();
+      this.clubsModal.render(this.selectedClub, this.careerShifts, this.saveData, this.i18n);
       return;
     }
 
@@ -619,7 +543,7 @@ export class BounceApp {
     const lockerTabAttr = target.dataset.lockerTab;
     if (lockerTabAttr === 'cosmetics' || lockerTabAttr === 'trophies') {
       this.activeLockerTab = lockerTabAttr;
-      this.renderLockerModal();
+      this.lockerModal.render(this.activeLockerTab, this.saveData, this.shiftGoals, this.i18n);
       return;
     }
 
@@ -631,7 +555,7 @@ export class BounceApp {
         this.saveManager.save(this.saveData);
         this.applySettingsToSubsystems();
         this.analytics.track('cosmetic_unlock', { cosmeticId });
-        this.renderLockerModal();
+        this.lockerModal.render(this.activeLockerTab, this.saveData, this.shiftGoals, this.i18n);
       } else {
         this.showToast(this.i18n.t('toast.notEnoughTips'));
       }
@@ -763,6 +687,8 @@ export class BounceApp {
     this.feedback.reset();
     this.vipSortedInShift = 0;
     this.bouncedInShift = 0;
+    this.prevFeverMult = 1;
+    this.feedback.triggerCardSpawn();
     this.controller.loadShifts(shifts, { mode, shiftIndex, challengeTargetTips });
     this.controller.startShift(shiftIndex);
     this.analytics.track('shift_start', { mode, shift: shifts[shiftIndex]?.id ?? '' });
@@ -777,10 +703,13 @@ export class BounceApp {
     this.startLoadedShift([firstWave], 'OVERTIME', 0);
   }
 
-  private handleStateChange(_from: ShiftState, to: ShiftState): void {
+  private handleStateChange(from: ShiftState, to: ShiftState): void {
     const activeInShift =
       to === 'RULE_ANNOUNCE' || to === 'QUEUE_ACTIVE' || to === 'FLASHBACK_FEEDBACK';
     this.audio.setShiftMusicState(activeInShift, this.controller.getSnapshot().feverMultiplier);
+    if (to === 'QUEUE_ACTIVE' && from !== 'PAUSED') {
+      this.feedback.triggerCardSpawn();
+    }
     if (to === 'WAVE_CHOICE') {
       const snap = this.controller.getSnapshot();
       this.overtimeTipsBank += snap.shiftTips;
@@ -815,6 +744,8 @@ export class BounceApp {
     }
 
     if (result.cleared) {
+      this.particles.spawnShiftClearFinale();
+      this.feedback.punchZoom(0.024);
       this.audio.playShiftClear();
       this.haptics.clear();
       this.analytics.track('shift_clear', {
@@ -884,25 +815,29 @@ export class BounceApp {
   }
 
   private triggerInstantRetry(): void {
-    if (this.retryUnlockTimer !== null) window.clearTimeout(this.retryUnlockTimer);
+    if (this.retryUnlockTimer !== null) {
+      window.clearTimeout(this.retryUnlockTimer);
+      this.retryUnlockTimer = null;
+    }
     this.input.resetActivePointer();
     this.audio.playUiClick();
     this.haptics.tap();
     this.analytics.track('shift_retry', { shift: this.controller.getCurrentShift().id });
-    this.retryUnlockTimer = window.setTimeout(() => {
-      this.retryUnlockTimer = null;
-      this.particles.clear();
-      this.ragdolls.clear();
-      this.feedback.reset();
-      this.vipSortedInShift = 0;
-      this.bouncedInShift = 0;
-      if (this.controller.getMode() === 'OVERTIME') {
-        this.startOvertimeRun();
-      } else {
-        this.controller.retryCurrentShift();
-      }
-      this.syncOverlays();
-    }, BALANCE.timers.instantRetryMs);
+
+    this.particles.clear();
+    this.ragdolls.clear();
+    this.feedback.reset();
+    this.feedback.triggerRetrySweep();
+    this.feedback.triggerCardSpawn();
+    this.vipSortedInShift = 0;
+    this.bouncedInShift = 0;
+    this.prevFeverMult = 1;
+    if (this.controller.getMode() === 'OVERTIME') {
+      this.startOvertimeRun();
+    } else {
+      this.controller.retryCurrentShift();
+    }
+    this.syncOverlays();
   }
 
   private changeLanguage(lang: LocaleCode): void {
@@ -970,9 +905,7 @@ export class BounceApp {
       reducedMotion: s.reducedMotion,
     });
 
-    this.btnSound.textContent = s.sfxEnabled ? '🔊' : '🔇';
-    this.btnSound.classList.toggle('is-off', !s.sfxEnabled);
-    this.btnHaptics.classList.toggle('is-off', !s.hapticsEnabled);
+    this.hudView.syncControlButtons(s.sfxEnabled, s.hapticsEnabled, this.i18n);
   }
 
   private applyLocalizedStaticLabels(): void {
@@ -981,135 +914,12 @@ export class BounceApp {
       const key = el.dataset.i18n;
       if (key) el.textContent = this.i18n.t(key);
     }
-    this.btnSound.title = this.i18n.t('hud.soundToggle');
-    this.btnHaptics.title = this.i18n.t('hud.hapticsToggle');
-    this.btnPause.title = this.i18n.t('hud.pause');
-    this.errorBoundary.render(this.i18n);
-  }
-
-  private renderClubsModal(): void {
-    this.clubTabs.innerHTML = CLUB_META.map(
-      (c) => `
-        <button type="button" class="btn-secondary" style="padding:6px; min-height:34px; font-size:11px; ${
-          this.selectedClub === c.clubIndex ? `border-color:${c.accentColor}; color:${c.accentColor};` : ''
-        }" data-select-club="${c.clubIndex}">${this.i18n.t('clubs.tab', { n: c.clubIndex })}</button>
-      `,
-    ).join('');
-
-    const startIdx = CLUB_META.filter((c) => c.clubIndex < this.selectedClub).reduce(
-      (sum, c) => sum + c.shiftCount,
-      0,
+    this.hudView.syncControlButtons(
+      this.saveData.settings.sfxEnabled,
+      this.saveData.settings.hapticsEnabled,
+      this.i18n,
     );
-    const meta = CLUB_META.find((c) => c.clubIndex === this.selectedClub);
-    const count = meta?.shiftCount ?? 12;
-
-    let cells = '';
-    for (let i = 0; i < count; i++) {
-      const globalIdx = startIdx + i;
-      const shift = this.careerShifts[globalIdx];
-      if (!shift) continue;
-      const unlocked = globalIdx <= this.saveData.progression.highestUnlockedShiftIndex;
-      const rec = this.saveData.progression.shiftRecords[shift.id];
-      const starsStr = rec && rec.stars > 0 ? '★'.repeat(rec.stars) : '☆☆☆';
-      cells += `
-        <button type="button" class="vault-cell ${unlocked ? '' : 'locked'} ${
-          rec?.perfect ? 'perfect' : ''
-        }" ${unlocked ? '' : 'disabled'} data-launch-shift="${globalIdx}">
-          <span>${shift.isBoss ? '👑 ' : ''}${this.i18n.formatNumber(i + 1)}</span>
-          <span class="vault-cell-stars">${unlocked ? starsStr : '🔒'}</span>
-        </button>
-      `;
-    }
-    this.shiftGrid.innerHTML = cells;
-  }
-
-  private renderLockerModal(): void {
-    const rank = computeMasteryRank(this.saveData.progression.xp);
-    this.lockerRank.innerHTML = `
-      <span>${this.i18n.t('menu.statsRank', { level: rank.level, title: rank.title })}</span>
-      <span class="gold">💵 ${this.i18n.formatNumber(this.saveData.progression.tipsBalance)}</span>
-    `;
-
-    if (this.activeLockerTab === 'cosmetics') {
-      this.lockerList.innerHTML = COSMETICS.map((item) => {
-        const unlocked = this.saveData.cosmetics.unlockedIds.includes(item.id);
-        const equipped =
-          this.saveData.cosmetics.equippedRopeId === item.id ||
-          this.saveData.cosmetics.equippedStampId === item.id ||
-          this.saveData.cosmetics.equippedTrailId === item.id ||
-          this.saveData.cosmetics.equippedThemeId === item.id;
-        const btnLabel = equipped
-          ? this.i18n.t('locker.equipped')
-          : unlocked
-            ? this.i18n.t('locker.equip')
-            : this.i18n.t('locker.buy', { price: item.priceTips });
-        return `
-          <div class="list-item ${unlocked ? 'unlocked' : ''}">
-            <div>
-              <span class="swatch" style="background:${item.primaryColor}"></span>
-              <strong>${this.i18n.t(`cosmetic.${item.id}`)}</strong>
-              <small>${this.i18n.t(`locker.category.${item.category}`)}</small>
-            </div>
-            <button type="button" class="btn-secondary toggle-pill ${equipped ? 'is-on' : ''}" ${
-              equipped ? 'disabled' : ''
-            } data-cosmetic-id="${item.id}">${btnLabel}</button>
-          </div>
-        `;
-      }).join('');
-    } else {
-      const goalsHtml = this.shiftGoals
-        .map(
-          (g) => `
-          <div class="list-item ${g.claimed ? 'unlocked' : ''}">
-            <div>
-              <strong>${this.i18n.t(`goal.${g.id}`)}</strong>
-              <small>${this.i18n.t('locker.goalSub', { reward: g.rewardTips })}</small>
-            </div>
-            <span class="cyan">${this.i18n.formatNumber(g.progress)}/${this.i18n.formatNumber(g.target)}</span>
-          </div>
-        `,
-        )
-        .join('');
-
-      const achHtml = ACHIEVEMENTS.map((a) => {
-        const done = this.saveData.achievements[a.id] !== undefined;
-        return `
-          <div class="list-item ${done ? 'unlocked' : ''}">
-            <div>
-              <strong>${done ? '🏆 ' : '⬜ '}${this.i18n.t(`ach.${a.id}.title`)}</strong>
-              <small>${this.i18n.t(`ach.${a.id}.desc`)}</small>
-            </div>
-            <span class="${done ? 'cyan' : ''}">+${this.i18n.formatNumber(a.rewardTips)} 💵</span>
-          </div>
-        `;
-      }).join('');
-      this.lockerList.innerHTML = goalsHtml + achHtml;
-    }
-  }
-
-  private syncHud(snap: ReturnType<ShiftController['getSnapshot']>): void {
-    const idxStr = this.i18n.formatNumber(String(snap.shiftIndex + 1).padStart(2, '0'));
-    const totalStr = this.i18n.formatNumber(String(snap.totalShifts).padStart(2, '0'));
-    const key =
-      snap.mode === 'DAILY'
-        ? 'hud.daily'
-        : snap.mode === 'OVERTIME'
-          ? 'hud.overtime'
-          : snap.mode === 'CHALLENGE'
-            ? 'hud.challenge'
-            : 'hud.shift';
-    this.hudShift.textContent =
-      snap.mode === 'OVERTIME'
-        ? this.i18n.t(key, { n: this.i18n.formatNumber(this.overtimeWaveCount + 1) })
-        : this.i18n.t(key, { n: idxStr, total: totalStr });
-
-    this.hudHearts.textContent =
-      '♥'.repeat(snap.heartsRemaining) + '♡'.repeat(snap.maxHearts - snap.heartsRemaining);
-
-    const active = snap.state !== 'MENU';
-    this.hudSubRow.style.opacity = active ? '1' : '0';
-    this.hudFever.textContent = `${this.i18n.formatNumber(snap.feverMultiplier)}x (${this.i18n.formatNumber(snap.combo)})`;
-    this.hudTips.textContent = `${this.i18n.formatNumber(snap.shiftTips)} 💵`;
+    this.errorBoundary.render(this.i18n);
   }
 
   private syncOverlays(): void {
@@ -1128,78 +938,34 @@ export class BounceApp {
     this.screenResult.classList.toggle('hidden', s !== 'SHIFT_CLEAR' && s !== 'SHIFT_FIRED');
     this.screenWaveChoice.classList.toggle('hidden', s !== 'WAVE_CHOICE');
 
-    this.btnPause.disabled =
-      s === 'MENU' || s === 'SHIFT_CLEAR' || s === 'SHIFT_FIRED' || s === 'WAVE_CHOICE';
-    this.btnPause.style.opacity = this.btnPause.disabled ? '0.35' : '1';
+    this.hudView.setPauseEnabled(
+      !(s === 'MENU' || s === 'SHIFT_CLEAR' || s === 'SHIFT_FIRED' || s === 'WAVE_CHOICE'),
+    );
 
     if (isMenu) {
-      const rank = computeMasteryRank(this.saveData.progression.xp);
-      const stars = countTotalCareerStars(this.saveData);
-      const todayUtc = this.timeService.getTodayUtcDate();
-      const dailyDone = this.saveData.daily.completedUtcDates.includes(todayUtc);
-      const overtimeUnlocked = this.saveData.progression.highestUnlockedShiftIndex >= 10;
-
-      this.menuStats.innerHTML = `
-        <span class="cyan">${this.i18n.t('menu.statsRank', { level: rank.level, title: rank.title })}</span>
-        <span>★ ${this.i18n.formatNumber(stars)}</span>
-        <span class="gold">💵 ${this.i18n.formatNumber(this.saveData.progression.tipsBalance)}</span>
-        <span>🔥 ${this.i18n.formatNumber(this.saveData.daily.currentStreak)} (🛡${this.i18n.formatNumber(this.saveData.daily.streakShields)})</span>
-      `;
-      this.btnDaily.textContent = this.i18n.t(
-        dailyDone ? 'menu.dailyDone' : 'menu.daily',
-        { date: todayUtc },
-      );
-      this.btnOvertime.disabled = !overtimeUnlocked;
-      this.btnOvertime.textContent = overtimeUnlocked
-        ? this.i18n.t('menu.overtime', { best: this.saveData.progression.overtimeBestWaves })
-        : this.i18n.t('menu.overtimeLocked', {
-            progress: Math.min(10, this.saveData.progression.highestUnlockedShiftIndex),
-          });
-
-      if (this.activeMenuSubScreen === 'clubs') this.renderClubsModal();
-      if (this.activeMenuSubScreen === 'locker') this.renderLockerModal();
+      this.menuView.render(this.saveData, this.timeService.getTodayUtcDate(), this.i18n);
+      if (this.activeMenuSubScreen === 'clubs') {
+        this.clubsModal.render(this.selectedClub, this.careerShifts, this.saveData, this.i18n);
+      }
+      if (this.activeMenuSubScreen === 'locker') {
+        this.lockerModal.render(this.activeLockerTab, this.saveData, this.shiftGoals, this.i18n);
+      }
       if (this.activeMenuSubScreen === 'settings') {
         this.settingsModal.render(this.saveData, this.i18n);
       }
     }
 
     if (s === 'WAVE_CHOICE') {
-      const nextWave = this.overtimeWaveCount + 2;
-      this.overtimeSummary.textContent = this.i18n.t('overtime.summary', {
-        tips: this.overtimeTipsBank + snap.shiftTips,
-        waves: this.overtimeWaveCount + 1,
-        next: nextWave,
-      });
-      const nextBtn = this.screenWaveChoice.querySelector<HTMLButtonElement>('[data-action="overtime-next"]');
-      if (nextBtn) {
-        nextBtn.textContent = this.i18n.t('overtime.nextWave', { next: nextWave });
-      }
+      this.resultsView.renderWaveChoice(
+        this.overtimeTipsBank,
+        this.overtimeWaveCount,
+        snap,
+        this.i18n,
+      );
     }
 
-    if ((s === 'SHIFT_CLEAR' || s === 'SHIFT_FIRED') && snap.lastResult) {
-      const r = snap.lastResult;
-      this.resultTitle.textContent = this.i18n.t(r.cleared ? 'result.cleared' : 'result.fired');
-      this.resultTitle.className = `result-title ${r.cleared ? 'win' : 'fail'}`;
-      this.resultStars.textContent = '★'.repeat(r.stars) + '☆'.repeat(3 - r.stars);
-      this.perfectBadge.classList.toggle('hidden', !r.perfectShift);
-
-      const headlineKey = selectTabloidHeadlineKey(r.cleared, r.perfectShift, r.lastDisaster);
-      this.resultHeadline.textContent = this.i18n.t(headlineKey);
-
-      this.resultLines.innerHTML = `
-        <span>${this.i18n.t('result.tipsEarned')}</span><span class="val">+${this.i18n.formatNumber(r.totalTips)} 💵</span>
-        <span>${this.i18n.t('result.correctGuests')}</span><span class="val">${this.i18n.formatNumber(r.correctCount)}</span>
-        <span>${this.i18n.t('result.maxCombo')}</span><span class="val">${this.i18n.formatNumber(r.maxCombo)}x</span>
-        <span>${this.i18n.t('result.mistakes')}</span><span class="val">${this.i18n.formatNumber(r.mistakeCount)}</span>
-      `;
-
-      const hasNext = snap.mode === 'CAREER' && snap.shiftIndex + 1 < snap.totalShifts;
-      this.btnResultNext.classList.toggle('hidden', !r.cleared);
-      this.btnResultNext.textContent = this.i18n.t(
-        hasNext ? 'result.nextShift' : 'result.playAgain',
-      );
-      this.btnResultRetry.classList.toggle('hidden', r.cleared);
-      this.btnResultAssist.classList.toggle('hidden', r.cleared || !snap.assistAvailable);
+    if (s === 'SHIFT_CLEAR' || s === 'SHIFT_FIRED') {
+      this.resultsView.renderShiftResult(snap, this.i18n);
     }
   }
 
